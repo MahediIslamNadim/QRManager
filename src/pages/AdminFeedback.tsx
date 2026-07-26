@@ -76,6 +76,7 @@ const AdminFeedback = () => {
     generated_at?: string;
   }>({});
   const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [analysisError, setAnalysisError] = useState<string | null>(null); // FIX MED-11
 
   // Order-level feedback (with comments)
   const { data: orderFeedback = [], isLoading: loadingOrders } = useQuery({
@@ -171,8 +172,10 @@ const AdminFeedback = () => {
         source: data.source,
         generated_at: data.generated_at,
       });
+      setAnalysisError(null); // FIX MED-11: Clear any previous error
       toast.success(data.cached ? "Cached feedback analysis loaded" : "Feedback analysis ready");
     } catch (err: any) {
+      setAnalysisError(err.message || "Feedback analysis তৈরি করা যায়নি"); // FIX MED-11
       toast.error(err.message || "Feedback analysis তৈরি করা যায়নি");
     } finally {
       setAnalysisLoading(false);
@@ -218,6 +221,16 @@ const AdminFeedback = () => {
                 </Button>
               </div>
             </div>
+
+            {/* FIX MED-11: Show error state when AI analysis fails */}
+            {analysisError && !analysisLoading && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-center">
+                <p className="text-sm text-destructive">{analysisError}</p>
+                <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => generateFeedbackAnalysis(true)}>
+                  Retry Analysis
+                </Button>
+              </div>
+            )}
 
             {analysis && (
               <div className="rounded-lg border border-border bg-background p-4 space-y-4">

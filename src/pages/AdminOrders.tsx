@@ -77,11 +77,12 @@ const AdminOrders = () => {
       if (statusFilter !== "all") q = q.eq("status", statusFilter);
 
       if (search) {
+        const escapedSearch = search.replace(/[%_]/g, '\\$&');
         const { data: matchingTables } = await supabase
           .from("restaurant_tables")
           .select("id")
           .eq("restaurant_id", restaurantId)
-          .ilike("name", `%${search}%`);
+          .ilike("name", `%${escapedSearch}%`);
 
         const tableIds = matchingTables?.map(t => t.id) ?? [];
         if (tableIds.length > 0) {

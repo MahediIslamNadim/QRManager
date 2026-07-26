@@ -40,9 +40,9 @@ export async function trackUserBehavior(
       timestamp: new Date().toISOString()
     });
 
-    if (error) console.error('Behavior tracking error:', error);
+    if (error) console.warn('Behavior tracking non-critical:', error);
   } catch (err) {
-    console.error('Tracking failed:', err);
+    console.warn('Tracking failed (non-critical):', err);
   }
 }
 
@@ -84,7 +84,7 @@ async function getCollaborativeRecommendations(
       .slice(0, limit)
       .map(([id]) => id);
   } catch (error) {
-    console.error('Collaborative filtering error:', error);
+    console.warn('Collaborative filtering fallback:', error);
     return [];
   }
 }
@@ -136,7 +136,7 @@ async function getPopularityRecommendations(
       popularity_score: popularity.get(item.id) || 0
     }));
   } catch (error) {
-    console.error('Popularity recommendations error:', error);
+    console.warn('Popularity fallback:', error);
     return [];
   }
 }
@@ -186,7 +186,7 @@ async function getTimeBasedRecommendations(
       .slice(0, limit)
       .map(([id]) => id);
   } catch (error) {
-    console.error('Time-based recommendations error:', error);
+    console.warn('Time-based fallback:', error);
     return [];
   }
 }

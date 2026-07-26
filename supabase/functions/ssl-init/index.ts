@@ -74,6 +74,17 @@ Deno.serve(async (req) => {
     const amount = PLAN_AMOUNTS[plan];
     const tran_id = `SSL_${restaurant_id.replace(/-/g, "").slice(0, 8)}_${Date.now()}`;
 
+    // FIX LOW-8: Verify tran_id uniqueness before SSL init
+    const { data: existingTxn } = await admin
+      .from("ssl_transactions")
+      .select("id")
+      .eq("tran_id", tran_id)
+      .maybeSingle();
+    if (existingTxn) {
+      // Collision is astronomically unlikely with Date.now(), but handle it
+      return json({ error: "Transaction ID collision, please retry" }, 409);
+    }
+
     // SSL credentials from env
     const storeId   = Deno.env.get("SSL_STORE_ID")!;
     const storePass = Deno.env.get("SSL_STORE_PASSWORD")!;
@@ -83,7 +94,7 @@ Deno.serve(async (req) => {
       ? "https://sandbox.sslcommerz.com/gwprocess/v4/api.php"
       : "https://securepay.sslcommerz.com/gwprocess/v4/api.php";
 
-    const appBaseUrl = Deno.env.get("APP_BASE_URL") ?? "https://qrmanager.app";
+    const appBaseUrl = Deno.env.get("APP_BASE_URL") ?? supabaseUrl; // FIX LOW-7: Don't hardcode domain
     const fnBaseUrl  = `${supabaseUrl}/functions/v1`;
 
     const formData = new URLSearchParams({

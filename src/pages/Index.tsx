@@ -46,7 +46,7 @@ export default function Index() {
       duration: 18 + Math.random() * 12, size: 14 + Math.random() * 16,
     })));
     const fn = () => setScrolled(window.scrollY > 40);
-    window.addEventListener("scroll", fn);
+    window.addEventListener("scroll", fn, { passive: true });
     return () => {
       window.removeEventListener("resize", checkMobile);
       window.removeEventListener("scroll", fn);

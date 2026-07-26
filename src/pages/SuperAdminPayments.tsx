@@ -61,6 +61,7 @@ const SuperAdminPayments = () => {
   const [editAmount, setEditAmount] = useState(0);
   const [editStatus, setEditStatus] = useState<"pending" | "approved" | "rejected">("pending");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [sslPage, setSslPage] = useState(1); // FIX MED-6: SSL tx pagination
 
   // Debounce search
   useEffect(() => {
@@ -84,8 +85,8 @@ const SuperAdminPayments = () => {
 
       if (statusFilter !== "all") q = q.eq("status", statusFilter);
       if (search) {
-        const safeSearch = normalizeSearch(search);
-        if (safeSearch) q = q.or(`transaction_id.ilike.%${safeSearch}%,phone_number.ilike.%${safeSearch}%`);
+        const safeSearch = search.trim();
+        if (safeSearch) q = q.ilike('transaction_id', '%' + safeSearch + '%');
       }
 
       const { data: rows, error, count } = await q;
@@ -131,13 +132,15 @@ const SuperAdminPayments = () => {
   };
 
   // SSL transactions
-  const { data: sslTxns = [], isLoading: sslLoading, error: sslError } = useQuery({
-    queryKey: ["ssl-transactions"],
+  const { data: sslQueryResult = { transactions: [], count: 0 }, isLoading: sslLoading, error: sslError } = useQuery({
+    queryKey: ["ssl-transactions", sslPage],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("ssl_transactions" as any) as any)
-        .select("*")
+      const sslFrom = (sslPage - 1) * PAGE_SIZE;
+      const sslTo   = sslFrom + PAGE_SIZE - 1;
+      const { data, error, count } = await (supabase.from("ssl_transactions" as any) as any)
+        .select("*", { count: "exact" })
         .order("created_at", { ascending: false })
-        .limit(100);
+        .range(sslFrom, sslTo);
       if (error) throw error;
       const restIds = [...new Set<string>((data || []).map((t: any) => t.restaurant_id))];
       let restMap = new Map<string, string>();
@@ -145,10 +148,12 @@ const SuperAdminPayments = () => {
         const { data: rests } = await supabase.from("restaurants").select("id, name").in("id", restIds);
         restMap = new Map((rests || []).map(r => [r.id, r.name]));
       }
-      return (data || []).map((t: any) => ({ ...t, restaurant_name: restMap.get(t.restaurant_id) || "অজানা" }));
+      return { transactions: (data || []).map((t: any) => ({ ...t, restaurant_name: restMap.get(t.restaurant_id) || "অজানা" })), count: count ?? 0 };
     },
     enabled: activeTab === "ssl",
   });
+  const sslTxns = sslQueryResult.transactions;
+  const sslTotalCount = sslQueryResult.count;
 
   const closeDialog = () => {
     setDialogOpen(false);
@@ -291,6 +296,18 @@ const SuperAdminPayments = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {/* FIX MED-6: SSL tx pagination */}
+            {activeTab === "ssl" && sslTotalCount > PAGE_SIZE && (
+              <div className="flex items-center justify-center gap-2 pt-4">
+                <Button variant="outline" size="sm" onClick={() => setSslPage(p => Math.max(1, p - 1))} disabled={sslPage === 1 || sslLoading}>
+                  <ChevronLeft className="w-4 h-4" />
+                </Button>
+                <span className="text-sm text-muted-foreground">পাতা {sslPage} / {Math.ceil(sslTotalCount / PAGE_SIZE)}</span>
+                <Button variant="outline" size="sm" onClick={() => setSslPage(p => Math.min(Math.ceil(sslTotalCount / PAGE_SIZE), p + 1))} disabled={sslPage >= Math.ceil(sslTotalCount / PAGE_SIZE) || sslLoading}>
+                  <ChevronRight className="w-4 h-4" />
+                </Button>
               </div>
             )}
           </div>

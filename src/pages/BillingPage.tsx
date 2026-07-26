@@ -4,6 +4,16 @@ import DashboardLayout from '@/components/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -17,8 +27,9 @@ import { TIERS, formatPrice } from '@/constants/tiers';
 import { format } from 'date-fns';
 
 const BillingPage = () => {
-  const { restaurantId } = useAuth();
+  const { restaurantId, user, role } = useAuth();
   const queryClient = useQueryClient();
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
 
   // Fetch current subscription
   const { data: subscription, isLoading: subLoading } = useQuery({
@@ -57,6 +68,26 @@ const BillingPage = () => {
     mutationFn: async () => {
       if (!restaurantId) throw new Error('No restaurant');
       
+      // FIX HIGH-5: Verify user owns this restaurant before allowing cancellation
+      const { data: ownerCheck, error: ownerErr } = await supabase
+        .from('restaurants')
+        .select('owner_id')
+        .eq('id', restaurantId)
+        .single();
+      
+      if (ownerErr) throw new Error('Restaurant not found');
+      if (ownerCheck.owner_id !== user?.id && role !== 'super_admin') {
+        throw new Error('Only the restaurant owner can cancel the subscription');
+      }
+      
+      // FIX MED-9: Also mark the active subscription row as cancelled
+      const { error: subErr } = await supabase
+        .from('subscriptions')
+        .update({ status: 'cancelled' })
+        .eq('restaurant_id', restaurantId)
+        .eq('status', 'active');
+      if (subErr) throw subErr;
+
       const { error } = await supabase
         .from('restaurants')
         .update({
@@ -77,9 +108,7 @@ const BillingPage = () => {
   });
 
   const handleCancelSubscription = () => {
-    if (confirm('Are you sure you want to cancel your subscription? Your access will continue until the end of the current billing period.')) {
-      cancelMutation.mutate();
-    }
+    setCancelDialogOpen(true);
   };
 
   const getStatusBadge = (status: string) => {
@@ -188,6 +217,29 @@ const BillingPage = () => {
                 </Button>
               )}
             </div>
+
+            <AlertDialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Your subscription will be cancelled. You'll retain access until the end of your current billing period.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Keep Subscription</AlertDialogCancel>
+                  <AlertDialogAction
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    onClick={() => {
+                      cancelMutation.mutate();
+                      setCancelDialogOpen(false);
+                    }}
+                  >
+                    Yes, Cancel
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
 
             {subscription?.subscription_status === 'cancelled' && (
               <div className="bg-warning/10 border border-warning/30 rounded-lg p-4">

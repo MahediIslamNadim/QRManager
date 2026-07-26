@@ -3,6 +3,7 @@ import { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { resolveAuthContext } from "@/lib/authContext";
 import { authDebug } from "@/lib/authDebug";
+import { toast } from "sonner";
 
 interface AuthContextType {
   user: User | null;
@@ -64,6 +65,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         });
       } catch (error) {
         console.error("fetchUserData error:", error);
+        // FIX MED-4: Surface auth errors to user
+        const msg = error instanceof Error ? error.message : "Authentication failed. Please try signing in again.";
+        toast.error(msg);
         setRole(null);
         setRestaurantId(null);
         setRestaurantPlan("basic");

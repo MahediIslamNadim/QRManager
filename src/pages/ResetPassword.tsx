@@ -23,7 +23,7 @@ const ResetPassword = () => {
         setValidSession(true);
         setChecking(false);
       }
-    });
+    }).catch(() => setChecking(false));
 
     // Listen for PASSWORD_RECOVERY event (fired when coming from email link)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {

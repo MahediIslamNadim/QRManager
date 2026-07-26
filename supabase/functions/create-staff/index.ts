@@ -13,6 +13,7 @@ Deno.serve(async (req) => {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
     const authHeader = req.headers.get("Authorization");
 
     if (!authHeader) {
@@ -22,12 +23,17 @@ Deno.serve(async (req) => {
       });
     }
 
-    const callerClient = createClient(supabaseUrl, serviceRoleKey);
-    const anonClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    // FIX CRIT-3: callerClient uses ANON key + auth header so RLS policies apply
+    // Previously used serviceRoleKey which bypassed all RLS, allowing
+    // any authenticated user to call this admin function with elevated privileges.
+    const callerClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
     });
 
-    const { data: { user: caller } } = await anonClient.auth.getUser();
+    // adminClient uses service role key only for privileged operations
+    const adminClient = createClient(supabaseUrl, serviceRoleKey);
+
+    const { data: { user: caller } } = await callerClient.auth.getUser();
     if (!caller) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
@@ -35,7 +41,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Check caller has admin or super_admin role
+    // Check caller has admin or super_admin role (now respects RLS)
     const { data: callerRoles } = await callerClient
       .from("user_roles")
       .select("role")
@@ -352,8 +358,8 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Create user
-    const { data: newUser, error: createErr } = await callerClient.auth.admin.createUser({
+    // Create user using adminClient (needs service_role for admin.createUser)
+    const { data: newUser, error: createErr } = await adminClient.auth.admin.createUser({
       email: normalizedEmail,
       password,
       email_confirm: true,

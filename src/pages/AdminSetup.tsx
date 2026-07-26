@@ -24,10 +24,11 @@ const AdminSetup = () => {
 
   useEffect(() => {
     // If user already has a restaurant, redirect
-    if (!loading && user && role === "admin") {
-      supabase.rpc("get_user_restaurant_id", { _user_id: user.id })
-        .then(async ({ data, error }) => {
-          if (error) { console.warn("RPC error:", error); setChecking(false); return; }
+    const checkRestaurant = async () => {
+      if (!loading && user && role === "admin") {
+        try {
+          const { data, error } = await supabase.rpc("get_user_restaurant_id", { _user_id: user.id });
+          if (error) { setChecking(false); return; }
           if (data) {
             // User already has a restaurant — accept invite (if present) then redirect
             if (inviteId) {
@@ -42,18 +43,18 @@ const AdminSetup = () => {
           } else {
             setChecking(false);
           }
-        })
-        .then(undefined, (err: any) => {
-          console.warn("Restaurant ID check failed:", err);
+        } catch {
           setChecking(false);
-        });
-    } else if (!loading && !user) {
-      navigate("/login", { replace: true });
-    } else if (!loading && role === "super_admin") {
-      navigate("/super-admin", { replace: true });
-    } else if (!loading) {
-      setChecking(false);
-    }
+        }
+      } else if (!loading && !user) {
+        navigate("/login", { replace: true });
+      } else if (!loading && role === "super_admin") {
+        navigate("/super-admin", { replace: true });
+      } else if (!loading) {
+        setChecking(false);
+      }
+    };
+    checkRestaurant();
   }, [user, role, loading, navigate]);
 
   const handleSetup = async (e: React.FormEvent) => {

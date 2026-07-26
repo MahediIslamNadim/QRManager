@@ -131,7 +131,8 @@ Deno.serve(async (req) => {
       return ok;
     }
 
-    const { data: claimRows, error: claimError } = await admin
+    // FIX CRIT-1: Atomic claim pattern with .single() prevents double-activation race condition
+    const { data: claimedTxn, error: claimError } = await admin
       .from("ssl_transactions")
       .update({
         status: "validated",
@@ -144,16 +145,12 @@ Deno.serve(async (req) => {
       })
       .eq("tran_id", tran_id)
       .eq("status", "pending")
-      .select("restaurant_id, plan");
+      .select("restaurant_id, plan")
+      .single();
 
     if (claimError) {
-      console.error("ssl-ipn: failed to claim transaction:", claimError.message);
-      return ok;
-    }
-
-    const claimedTxn = claimRows?.[0];
-    if (!claimedTxn) {
-      console.log(`ssl-ipn: transaction already processed or not pending tran_id=${tran_id}`);
+      // .single() throws 'exactly 1 row expected, got 0' if transaction was already claimed
+      console.log(`ssl-ipn: claim failed (already processed?) tran_id=${tran_id}: ${claimError.message}`);
       return ok;
     }
 

@@ -64,7 +64,7 @@ const KitchenDisplay = () => {
   const { logoUrl, restaurantName, isHighSmart } = branding;
   const { updateStatus } = useOrderActions([kitchenQueryKey]);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
-  const [, setNow] = useState(Date.now());
+  // elapsed time computed on render - no dummy state
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastUpdate, setLastUpdate] = useState<string>("");
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
@@ -87,7 +87,7 @@ const KitchenDisplay = () => {
           setProfileName(data.full_name || "");
           setProfilePhone((data as any).phone || "");
         }
-      });
+      }).catch(() => {});
   }, [user]);
 
   const saveProfile = async () => {
@@ -143,11 +143,7 @@ const KitchenDisplay = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRefresh, queryClient]);
 
-  // Tick every minute to re-render elapsed times
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(t);
-  }, []);
+// Elapsed time computed on each render - no timer needed
 
   const { data: orders = [], isLoading } = useQuery<KitchenOrder[]>({
     queryKey: ["kitchen-orders", restaurantId],
@@ -186,7 +182,9 @@ const KitchenDisplay = () => {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [restaurantId, queryClient]);
+  // FIX HIGH-2: Remove queryClient from deps — useQueryClient() returns stable singleton
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurantId]);
 
   const markPreparing = (orderId: string) =>
     updateStatus.mutate({ id: orderId, status: "preparing", restaurantId: restaurantId! });

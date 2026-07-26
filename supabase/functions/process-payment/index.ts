@@ -24,6 +24,12 @@ interface RequestBody {
 
 const VALID_PLANS = ["medium_smart", "high_smart"] as const;
 
+// FIX CRIT-2: Expected minimum amounts per plan (yearly) for server-side validation
+const PLAN_MIN_AMOUNTS: Record<string, number> = {
+  medium_smart: 9590,
+  high_smart: 19190,
+};
+
 const VALID_ACTIONS: Action[] = ["approve", "reject", "update", "reopen", "delete"];
 
 function getSafePlan(plan?: string | null): string {
@@ -126,11 +132,18 @@ async function syncRestaurantSubscription(
   const startDate = now;
   const endDate = getExpiryDate();
 
-  const { error: deactivateError } = await admin
+  // FIX CRIT-4: Expire old subscriptions but preserve the one for this transaction
+  let deactivateQuery = admin
     .from("subscriptions")
     .update({ status: "expired", updated_at: now })
     .eq("restaurant_id", restaurantId)
     .eq("status", "active");
+
+  if (payment.transaction_id) {
+    deactivateQuery = deactivateQuery.neq("transaction_id", payment.transaction_id);
+  }
+
+  const { error: deactivateError } = await deactivateQuery;
 
   if (deactivateError) throw deactivateError;
 
@@ -272,6 +285,12 @@ Deno.serve(async (req) => {
     if (action === "approve") {
       const plan = getSafePlan(body.plan ?? payment.plan);
       const amount = typeof body.amount === "number" && Number.isFinite(body.amount) ? body.amount : payment.amount;
+
+      // FIX CRIT-2: Validate amount matches expected plan minimum
+      const expectedMin = PLAN_MIN_AMOUNTS[plan];
+      if (expectedMin && amount < expectedMin) {
+        return json({ error: `পরিমাণ ${plan} প্ল্যানের জন্য ন্যূনতম ৳${expectedMin} হতে হবে` }, 400);
+      }
       const tier = plan;
 
       const { error: payErr } = await admin

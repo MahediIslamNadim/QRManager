@@ -1,5 +1,9 @@
 import { useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
+
+// FIX CRIT-6: Sanitize user data before interpolating into document.write() HTML
+const esc = (s: string | number | undefined | null) =>
+  String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 import FeatureGate from "@/components/FeatureGate";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -294,13 +298,13 @@ export default function AdminReports() {
     if (!reportData) return;
     const typeLabel = REPORT_TYPES.find(t => t.value === reportType)?.label || "";
     const summaryRows = (reportData.summary as SummaryRow[]).map(r =>
-      `<tr><td style="padding:4px 8px;color:#555">${r.label}</td><td style="padding:4px 8px;font-weight:${r.highlight ? 700 : 500};text-align:right">${r.value}</td></tr>`
+      `<tr><td style="padding:4px 8px;color:#555">${esc(r.label)}</td><td style="padding:4px 8px;font-weight:${r.highlight ? 700 : 500};text-align:right">${esc(r.value)}</td></tr>`
     ).join("");
     const headerCells = reportData.tableHeaders.map((h: string) =>
-      `<th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;font-size:12px">${h}</th>`
+      `<th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;font-size:12px">${esc(h)}</th>`
     ).join("");
     const dataRows = reportData.tableRows.map((row: any[]) =>
-      `<tr>${row.map((cell, i) => `<td style="padding:5px 8px;font-size:12px;${i > 0 ? "text-align:right" : ""}">${cell}</td>`).join("")}</tr>`
+      `<tr>${row.map((cell, i) => `<td style="padding:5px 8px;font-size:12px;${i > 0 ? "text-align:right" : ""}">${esc(cell)}</td>`).join("")}</tr>`
     ).join("");
     const html = `<!DOCTYPE html><html lang="bn"><head><meta charset="UTF-8">
 <style>body{font-family:'Segoe UI',Arial,sans-serif;margin:20px;color:#111}h1{font-size:20px;margin-bottom:4px}

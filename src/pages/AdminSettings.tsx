@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useState, useEffect } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -76,14 +77,14 @@ const BrandingGate = ({ restaurantId, children }: { restaurantId: string | undef
           </div>
 
           {/* CTA */}
-          <a
-            href="/upgrade?tier=high_smart"
+          <Link
+            to="/upgrade?tier=high_smart"
             className="flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl text-white font-bold text-base shadow-xl shadow-purple-500/30 hover:opacity-90 active:scale-[.98] transition-all"
             style={{ background: 'linear-gradient(135deg, #a855f7, #7c3aed)' }}
           >
             <Crown className="w-5 h-5" />
             High Smart Package কিনুন
-          </a>
+          </Link>
           <p className="text-xs text-muted-foreground">
             মাত্র ৳১৯১৯০/বছর — সব প্রিমিয়াম ফিচার আনলক হবে
           </p>
@@ -96,9 +97,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { TIERS, formatPrice, type TierName } from "@/constants/tiers";
 
-if (!import.meta.env.VITE_BKASH_NUMBER) {
-  console.warn("VITE_BKASH_NUMBER env var is not set — payments will fail");
-}
+// VITE_BKASH_NUMBER check handled gracefully in payment flow
 const BKASH_NUMBER = import.meta.env.VITE_BKASH_NUMBER as string;
 
 const plans = [
@@ -189,10 +188,12 @@ const AdminSettings = () => {
 
   useEffect(() => {
     if (!user) return;
+    let mounted = true;
 
     const loadSettings = async () => {
       const { data: profile, error: profileError } = await supabase
         .from("profiles").select("*").eq("id", user.id).maybeSingle();
+      if (!mounted) return;
       if (profileError) {
         toast.error("প্রোফাইল লোড করতে সমস্যা হয়েছে");
       } else if (profile) {
@@ -204,6 +205,7 @@ const AdminSettings = () => {
       if (restaurantId) {
         const { data: restaurant, error: restaurantError } = await supabase
           .from("restaurants").select("*").eq("id", restaurantId).maybeSingle();
+        if (!mounted) return;
         if (restaurantError) {
           toast.error("রেস্টুরেন্ট তথ্য লোড করতে সমস্যা হয়েছে");
         } else if (restaurant) {
@@ -225,6 +227,7 @@ const AdminSettings = () => {
     };
 
     loadSettings();
+    return () => { mounted = false; };
   }, [user, restaurantId]);
 
   const saveProfile = async () => {
@@ -358,7 +361,21 @@ const AdminSettings = () => {
     setPaySubmitting(true);
     const plan = plans.find(p => p.id === selectedPlan);
     const amount = plan?.yearlyPrice;
+    const sanitizedTxnId = transactionId.trim().replace(/[^A-Za-z0-9]/g, '').slice(0, 20);
     try {
+      // Check for duplicate transaction_id in pending/approved payments
+      const { data: existingPayments, error: checkError } = await supabase
+        .from("payment_requests")
+        .select("id")
+        .eq("restaurant_id", restaurantId)
+        .eq("transaction_id", sanitizedTxnId)
+        .in("status", ["pending", "approved"]);
+      if (checkError) throw checkError;
+      if (existingPayments && existingPayments.length > 0) {
+        toast.error("এই Transaction ID দিয়ে ইতিমধ্যে একটি পেমেন্ট রিকোয়েস্ট আছে।");
+        setPaySubmitting(false);
+        return;
+      }
       const { error } = await supabase.from("payment_requests").insert({
         user_id: user.id,
         restaurant_id: restaurantId,
@@ -366,7 +383,7 @@ const AdminSettings = () => {
         billing_cycle: "yearly",
         amount: amount || 0,
         payment_method: "bkash",
-        transaction_id: transactionId.trim(),
+        transaction_id: sanitizedTxnId,
         phone_number: payPhone.trim() || null,
       });
       if (error) throw error;
@@ -893,7 +910,7 @@ const AdminSettings = () => {
 
                   <div className="space-y-1.5">
                     <Label className="text-xs text-muted-foreground">Transaction ID *</Label>
-                    <Input value={transactionId} onChange={e => setTransactionId(e.target.value)}
+                    <Input value={transactionId} onChange={e => setTransactionId(e.target.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 20))}
                       placeholder="যেমন: 8A6D2F1K9X" className="h-10 font-mono text-sm" />
                     <p className="text-xs text-muted-foreground">bKash SMS এ Transaction ID পাবেন</p>
                   </div>

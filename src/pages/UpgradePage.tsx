@@ -38,7 +38,7 @@ const UpgradePage = () => {
   const [paySuccess, setPaySuccess] = useState(false);
 
   // Get current subscription info
-  const { data: restaurant } = useQuery({
+  const { data: restaurant, isLoading: isSubscriptionLoading } = useQuery({
     queryKey: ['restaurant-subscription', restaurantId],
     queryFn: async () => {
       if (!restaurantId) return null;
@@ -131,7 +131,11 @@ const UpgradePage = () => {
       queryClient.invalidateQueries({ queryKey: ['restaurant-subscription', restaurantId] });
       queryClient.invalidateQueries({ queryKey: ['pending-payment-request', restaurantId] });
     },
-    onError: (err: any) => toast.error(err.message || 'Submit ব্যর্থ হয়েছে'),
+    onError: (err: any) => {
+      // FIX MED-12: Clear transaction ID input on error (especially duplicate)
+      setTransactionId("");
+      toast.error(err.message || 'Submit ব্যর্থ হয়েছে');
+    },
   });
 
   const handleTierSelect = (tier: TierName) => {
@@ -152,7 +156,9 @@ const UpgradePage = () => {
     <DashboardLayout role="admin" title="Upgrade Your Plan">
       <div className="max-w-6xl mx-auto space-y-8">
         {/* Current Status Banner */}
-        {restaurant && (
+        {isSubscriptionLoading ? (
+          <div className="animate-pulse bg-muted rounded-2xl h-28" />
+        ) : restaurant && (
           <Card className={`border-2 ${
             subscriptionStatus === 'trial' 
               ? 'border-warning bg-warning/5' 
@@ -340,7 +346,8 @@ const UpgradePage = () => {
                         id="txn-id"
                         placeholder="যেমন: 8N7A2B3C4D"
                         value={transactionId}
-                        onChange={e => setTransactionId(e.target.value)}
+                        // FIX HIGH-6: Sanitize input — allow only alphanumeric, max 20 chars
+                        onChange={e => setTransactionId(e.target.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 20))}
                       />
                     </div>
                     <div className="space-y-2">
@@ -349,7 +356,7 @@ const UpgradePage = () => {
                         id="pay-phone"
                         placeholder="01XXXXXXXXX"
                         value={payPhone}
-                        onChange={e => setPayPhone(e.target.value)}
+                        onChange={e => setPayPhone(e.target.value.replace(/[^0-9+]/g, '').slice(0, 14))}
                       />
                     </div>
                   </div>

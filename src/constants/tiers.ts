@@ -120,17 +120,7 @@ export const getMonthlyEquivalent = (tier: TierType): number => {
   return Math.round(TIERS[tier].price_yearly / 12);
 };
 
-export const getSavings = (tier: TierType): number => {
-  const config = TIERS[tier];
-  const monthlyEquivalent = Math.round(config.price_yearly / 12);
-  return monthlyEquivalent * 12 - config.price_yearly;
-};
-
-export const getSavingsPercentage = (tier: TierType): number => {
-  const config = TIERS[tier];
-  const monthlyEquivalent = Math.round(config.price_yearly / 12);
-  return Math.round(((monthlyEquivalent * 12 - config.price_yearly) / (monthlyEquivalent * 12)) * 100);
-};
+// FIX MED-8: Removed dead getSavings/getSavingsPercentage (always returned 0)
 
 export const canAddTable = (currentCount: number, tier: TierType): boolean => {
   const config = TIERS[tier];
@@ -146,11 +136,9 @@ export const canAddStaff = (currentCount: number, tier: TierType): boolean => {
 
 export const hasFeature = (tier: TierType, feature: string): boolean => {
   const config = TIERS[tier];
-  
   if (tier === 'high_smart' && TIERS.medium_smart.features.includes(feature)) {
     return true;
   }
-  
   return config.features.includes(feature);
 };
 
@@ -165,7 +153,8 @@ export type SubscriptionStatus = 'trial' | 'active' | 'expired' | 'cancelled';
 
 // Formatting helpers
 export const formatPrice = (amount: number): string => {
-  return `৳${amount.toLocaleString('en-BD')}`;
+  // FIX MED-7: en-IN is more widely supported than en-BD
+  return `৳${amount.toLocaleString('en-IN')}`;
 };
 
 export const getPricingDisplay = (tier: TierType) => {

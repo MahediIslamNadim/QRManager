@@ -24,7 +24,7 @@ const SuperAdminSettings = () => {
         setName(data.full_name || "");
         setPhone(data.phone || "");
       }
-    });
+    }).catch(() => {});
   }, [user]);
 
   const saveProfile = async () => {

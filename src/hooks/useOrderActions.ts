@@ -84,7 +84,7 @@ export function useOrderActions(invalidateKeys: string[][]) {
     mutationFn: async ({ orderId, restaurantId, items }: SaveEditArgs) => {
       // Single atomic RPC: deletes zeroed items, updates quantities, recalculates total.
       // Replaces the previous three-step sequential approach which could leave partial writes.
-      const { error } = await (supabase.rpc as any)("save_order_edit", {
+      const { error } = await supabase.rpc("save_order_edit", {
         p_order_id: orderId,
         p_restaurant_id: restaurantId,
         p_items: items.map(i => ({ id: i.id, quantity: i.quantity })),

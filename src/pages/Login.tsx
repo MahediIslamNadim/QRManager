@@ -183,7 +183,12 @@ const Login = () => {
           throw new Error("Authentication session not found. Please try again.");
         }
         
-        console.log("✅ Session verified, user ID:", currentSession.user.id);
+        // FIX LOW-3: Removed production console.log
+
+        // FIX HIGH-8: Check email confirmation
+        if (!currentSession.user.email_confirmed_at) {
+          throw new Error("আপনার ইমেইল এখনো নিশ্চিত হয়নি। অনুগ্রহ করে ইমেইল চেক করুন এবং নিশ্চিত করার পর আবার চেষ্টা করুন।");
+        }
 
         // Session exists — user is immediately active (email auto-confirm or disabled).
         // Use server-side RPC: atomically creates restaurant + assigns admin role.

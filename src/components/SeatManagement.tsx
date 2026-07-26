@@ -62,10 +62,13 @@ const SeatManagement = ({ table, restaurantId, open, onClose, shortCode }: SeatM
   const handleQRPrint = () => {
     const canvas = qrCanvasRef.current; if (!canvas) return;
     const img = canvas.toDataURL("image/png");
-    const w = window.open("", "_blank")!;
-    w.document.write(`<html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#fff"><div style="text-align:center"><img src="${img}" style="max-width:320px"/></div></body></html>`);
-    w.document.close(); w.focus();
-    setTimeout(() => { w.print(); w.close(); }, 300);
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) { toast.error("পপআপ ব্লক হয়েছে। অনুমতি দিন।"); return; }
+    const html = `<!DOCTYPE html><html><head><title>QR Print</title><style>@media print{body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#fff}img{max-width:320px}}</style></head><body><img src="${img}"/></body></html>`;
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.addEventListener("load", () => { printWindow.print(); });
   };
 
   const handleQRShare = async () => {

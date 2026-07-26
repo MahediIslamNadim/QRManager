@@ -12,6 +12,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useCanInviteStaff } from "@/hooks/useStaffLimit";
 import { supabase } from "@/integrations/supabase/client";
@@ -95,11 +105,13 @@ export default function AdminStaff() {
   const [inviteFullName,  setInviteFullName]  = useState("");
   const [invitePassword,  setInvitePassword]  = useState("");
   const [inviteRole,      setInviteRole]      = useState<StaffRole>("waiter");
+  const [invitePhone,     setInvitePhone]     = useState("");
   const [search,          setSearch]          = useState("");
   const [roleFilter,      setRoleFilter]      = useState<StaffRole | "all">("all");
   const [updatingRole,    setUpdatingRole]    = useState<string | null>(null);
+  const [removeStaffTarget, setRemoveStaffTarget] = useState<{id: string; user_id: string | null; name: string} | null>(null); // FIX: confirm() → AlertDialog
 
-  // Fetch staff
+  // Edit staff dialog
   const { data: staffMembers = [], isLoading } = useQuery<StaffMember[]>({
     queryKey: ["staff", restaurantId],
     queryFn: async () => {
@@ -149,6 +161,14 @@ export default function AdminStaff() {
       const check = checkBeforeInvite();
       if (!check.allowed) throw new Error(upgradeMessage || "Staff limit reached.");
 
+      // Validate Bangladeshi phone format if provided
+      if (invitePhone.trim()) {
+        const phoneRegex = /^(?:\+880|880|0)?1[3-9]\d{8}$/;
+        if (!phoneRegex.test(invitePhone.trim())) {
+          throw new Error("ফোন নম্বর সঠিক ফরম্যাটে দিন (01XXXXXXXXX)");
+        }
+      }
+
       const body: Record<string, string> = { email: normalizedEmail, role: inviteRole, restaurant_id: restaurantId };
       if (inviteFullName.trim()) body.full_name = inviteFullName.trim();
       if (invitePassword.trim()) body.password  = invitePassword.trim();
@@ -165,7 +185,7 @@ export default function AdminStaff() {
       else if (result?.role_updated) toast.success("\u09b8\u09cd\u099f\u09be\u09ab\u09c7\u09b0 \u09b0\u09cb\u09b2 \u0986\u09aa\u09a1\u09c7\u099f \u09b9\u09af\u09bc\u09c7\u099b\u09c7\u0964");
       else toast.success("\u09b8\u09cd\u099f\u09be\u09ab \u09b8\u09ab\u09b2\u09ad\u09be\u09ac\u09c7 \u09af\u09cb\u0997 \u09b9\u09af\u09bc\u09c7\u099b\u09c7\u0964");
       setShowInviteDialog(false);
-      setInviteEmail(""); setInviteFullName(""); setInvitePassword(""); setInviteRole("waiter");
+      setInviteEmail(""); setInviteFullName(""); setInvitePassword(""); setInviteRole("waiter"); setInvitePhone("");
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -308,6 +328,12 @@ export default function AdminStaff() {
                   value={invitePassword} onChange={e => setInvitePassword(e.target.value)} />
                 <p className="text-xs text-muted-foreground">{"\u0986\u0997\u09c7 \u0985\u09cd\u09af\u09be\u0995\u09be\u0989\u09a8\u09cd\u099f \u09a5\u09be\u0995\u09b2\u09c7 \u09aa\u09be\u09b8\u0993\u09af\u09bc\u09be\u09b0\u09cd\u09a1 \u09b2\u09be\u0997\u09ac\u09c7 \u09a8\u09be\u0964"}</p>
               </div>
+              <div className="space-y-1.5">
+                <Label>ফোন নম্বর (ঐচ্ছিক)</Label>
+                <Input placeholder="01XXXXXXXXX"
+                  value={invitePhone} onChange={e => setInvitePhone(e.target.value)} />
+                <p className="text-xs text-muted-foreground">বাংলাদেশি ফোন ফরম্যাট: 01XXXXXXXXX</p>
+              </div>
               <div className="space-y-2">
                 <Label>{"\u09ad\u09c2\u09ae\u09bf\u0995\u09be"}</Label>
                 <div className="grid grid-cols-3 gap-2">
@@ -446,9 +472,11 @@ export default function AdminStaff() {
                         <Button variant="ghost" size="icon"
                           className="w-8 h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                           onClick={() => {
-                            if (confirm(`"${staff.users?.full_name || "\u098f\u0987 \u09b8\u09cd\u099f\u09be\u09ab"}" \u0995\u09c7 \u09b8\u09b0\u09bf\u09af\u09bc\u09c7 \u09a6\u09c7\u09ac\u09c7\u09a8?`)) {
-                              removeMutation.mutate({ id: staff.id, user_id: staff.user_id });
-                            }
+                            setRemoveStaffTarget({
+                              id: staff.id,
+                              user_id: staff.user_id,
+                              name: staff.users?.full_name || "এই স্টাফ",
+                            });
                           }}>
                           <Trash2 className="w-4 h-4" />
                         </Button>
@@ -504,6 +532,29 @@ export default function AdminStaff() {
             ))}
           </div>
         </div>
+
+        {/* FIX: confirm() → AlertDialog for staff removal */}
+        <AlertDialog open={!!removeStaffTarget} onOpenChange={() => setRemoveStaffTarget(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>স্টাফ সরিয়ে ফেলবেন?</AlertDialogTitle>
+              <AlertDialogDescription>
+                "{removeStaffTarget?.name}"-কে স্টাফ তালিকা থেকে সরিয়ে ফেলা হবে। পুনরায় আমন্ত্রণ জানালে আবার যোগ করতে পারবেন।
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>বাতিল</AlertDialogCancel>
+              <AlertDialogAction onClick={() => {
+                if (removeStaffTarget) {
+                  removeMutation.mutate({ id: removeStaffTarget.id, user_id: removeStaffTarget.user_id });
+                  setRemoveStaffTarget(null);
+                }
+              }}>
+                সরিয়ে ফেলুন
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </DashboardLayout>
   );

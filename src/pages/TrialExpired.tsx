@@ -70,6 +70,20 @@ const TrialExpired = () => {
     }
     setSubmitting(true);
     try {
+      // Check for duplicate pending payment
+      const { data: existing } = await supabase
+        .from("payment_requests" as any)
+        .select("id")
+        .eq("restaurant_id", restaurantId)
+        .eq("transaction_id", transactionId.trim())
+        .in("status", ["pending", "approved"])
+        .maybeSingle();
+      if (existing) {
+        toast.error("এই Transaction ID দিয়ে ইতিমধ্যে একটি পেমেন্ট রিকোয়েস্ট আছে");
+        setSubmitting(false);
+        return;
+      }
+
       const { error } = await supabase.from("payment_requests" as any).insert({
         restaurant_id: restaurantId,
         user_id: user.id,
@@ -255,7 +269,7 @@ const TrialExpired = () => {
                 <Input
                   placeholder="যেমন: TXN12345ABC"
                   value={transactionId}
-                  onChange={e => setTransactionId(e.target.value)}
+                  onChange={e => setTransactionId(e.target.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 20))}
                   required
                 />
               </div>

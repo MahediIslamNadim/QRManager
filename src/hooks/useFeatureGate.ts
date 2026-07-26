@@ -121,6 +121,9 @@ export const useFeatureGate = (
       return;
     }
 
+    // FIX MED-1: Cancel stale fetch when restaurantId changes
+    let cancelled = false;
+
     const checkFeatureAccess = async () => {
       try {
         setLoading(true);
@@ -132,17 +135,14 @@ export const useFeatureGate = (
           .single();
 
         if (error) throw error;
+        if (cancelled) return;
 
         const tier = (restaurant?.tier || 'medium_smart') as TierName;
         const subscriptionStatus = (restaurant?.subscription_status || 'trial') as SubscriptionStatus;
         const feature = FEATURES[featureName];
 
-        // Check tier requirement
         const hasTier = feature.tiers.includes(tier);
-        
-        // Check subscription requirement
         const hasActiveSub = subscriptionStatus === 'active' || !feature.requiresActiveSub;
-
         const hasAccess = hasTier && hasActiveSub;
 
         let upgradeMessage: string | undefined;
@@ -150,15 +150,14 @@ export const useFeatureGate = (
 
         if (!hasAccess) {
           if (!hasTier) {
-            // Need to upgrade tier
-            requiredTier = feature.tiers[feature.tiers.length - 1]; // Highest tier that has this feature
+            requiredTier = feature.tiers[feature.tiers.length - 1];
             upgradeMessage = `${feature.name} requires ${requiredTier === 'high_smart' ? 'High Smart' : 'Medium Smart'} plan. Upgrade to unlock!`;
           } else if (!hasActiveSub) {
-            // Need to activate subscription
             upgradeMessage = `${feature.name} requires an active subscription. Please upgrade to continue using this feature.`;
           }
         }
 
+        if (cancelled) return;
         setResult({
           hasAccess,
           tier,
@@ -168,13 +167,16 @@ export const useFeatureGate = (
           requiredTier
         });
       } catch (err) {
-        console.error('Error checking feature access:', err);
+        if (cancelled) return;
+        console.error('Feature gate check failed:', err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     checkFeatureAccess();
+
+    return () => { cancelled = true; };
   }, [featureName, restaurantId]);
 
   return { ...result, loading };
