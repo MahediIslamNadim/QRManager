@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
+vite.config.*.timestamp-*.mjs
 
 # Editor directories and files
 .vscode/*
@@ -27,6 +28,7 @@ dist-ssr
 .env
 .env.local
 .env.production
+.env*.local
 
 # Claude Code
 .claude/settings.local.json
@@ -40,4 +42,3 @@ backend/venv/
 backend/__pycache__/
 *.pyc
 .vercel
-.env*.local
