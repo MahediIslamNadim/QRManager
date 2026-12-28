@@ -4,7 +4,7 @@ QRManager is a QR-based restaurant ordering and operations platform built for Ba
 
 The current codebase includes a public landing flow, restaurant admin tools, waiter tools, kitchen display, customer ordering screens, super-admin controls, subscription billing, payment callbacks, and a Supabase-backed serverless backend.
 
-Powered by [NexCore Technologies](https://www.facebook.com/min.pikacoo)
+Powered by [NexCore Technologies](https://www.facebook.com/min.pikacoo) · Live Demo: [qr-manager-seven.vercel.app](https://qr-manager-seven.vercel.app)
 
 ## What the app includes
 
@@ -55,7 +55,7 @@ Powered by [NexCore Technologies](https://www.facebook.com/min.pikacoo)
 
 ## Current route map
 
-The main routes are defined in [src/App.tsx](/c:/Users/hhnad/OneDrive/Desktop/NexCore/QRManager/src/App.tsx:1).
+The main routes are defined in [src/App.tsx](src/App.tsx).
 
 - `/` public landing page
 - `/login`, `/reset-password`, `/pricing`, `/features`, `/demo`
@@ -70,7 +70,7 @@ The main routes are defined in [src/App.tsx](/c:/Users/hhnad/OneDrive/Desktop/Ne
 
 ## Roles and access model
 
-Authentication and role resolution live in [src/hooks/useAuth.tsx](/c:/Users/hhnad/OneDrive/Desktop/NexCore/QRManager/src/hooks/useAuth.tsx:1) and protected routes are enforced in [src/components/ProtectedRoute.tsx](/c:/Users/hhnad/OneDrive/Desktop/NexCore/QRManager/src/components/ProtectedRoute.tsx:1).
+Authentication and role resolution live in [src/hooks/useAuth.tsx](src/hooks/useAuth.tsx) and protected routes are enforced in [src/components/ProtectedRoute.tsx](src/components/ProtectedRoute.tsx).
 
 Supported roles in the current app:
 
@@ -81,7 +81,7 @@ Supported roles in the current app:
 
 ## Pricing and subscription model
 
-The primary tier system currently used by the app lives in [src/constants/tiers.ts](/c:/Users/hhnad/OneDrive/Desktop/NexCore/QRManager/src/constants/tiers.ts:1).
+The primary tier system currently used by the app lives in [src/constants/tiers.ts](src/constants/tiers.ts).
 
 ### Active tiers
 
@@ -92,12 +92,12 @@ The primary tier system currently used by the app lives in [src/constants/tiers.
 
 ### Trial
 
-- Signup flow currently uses `FREE_TRIAL_DAYS = 14` from [src/constants/app.ts](/c:/Users/hhnad/OneDrive/Desktop/NexCore/QRManager/src/constants/app.ts:1)
+- Signup flow currently uses `FREE_TRIAL_DAYS = 14` from [src/constants/app.ts](src/constants/app.ts)
 - Trial activation and expiry handling also exist in Supabase functions
 
 ### Important note
 
-There is also an older simplified plan list in [src/constants/pricing.ts](/c:/Users/hhnad/OneDrive/Desktop/NexCore/QRManager/src/constants/pricing.ts:1) that is still referenced by a few payment and trial-related screens. If you are changing pricing logic, check both files.
+There is also an older simplified plan list in [src/constants/pricing.ts](src/constants/pricing.ts) that is still referenced by a few payment and trial-related screens. If you are changing pricing logic, check both files.
 
 ## Tech stack
 
@@ -126,7 +126,7 @@ There is also an older simplified plan list in [src/constants/pricing.ts](/c:/Us
 - Manual payment request handling for bKash and Nagad
 
 ### Extra backend
-- Minimal FastAPI stub in [backend/main.py](/c:/Users/hhnad/OneDrive/Desktop/NexCore/QRManager/backend/main.py:1)
+- Minimal FastAPI stub in [backend/main.py](backend/main.py)
 
 ## Environment variables
 
@@ -160,7 +160,7 @@ npm install
 npm run dev
 ```
 
-The Vite dev server is configured in [vite.config.ts](/c:/Users/hhnad/OneDrive/Desktop/NexCore/QRManager/vite.config.ts:1) and runs on:
+The Vite dev server is configured in [vite.config.ts](vite.config.ts) and runs on:
 
 ```txt
 http://localhost:8080
@@ -181,7 +181,7 @@ npm run test:watch
 
 ## Supabase functions in this repo
 
-Current functions inside [supabase/functions](/c:/Users/hhnad/OneDrive/Desktop/NexCore/QRManager/supabase/functions:1):
+Current functions inside [supabase/functions](supabase/functions):
 
 ### Core staff and account workflows
 - `activate-trial`
@@ -274,4 +274,4 @@ This README was updated against the current source tree, route map, package mani
 
 ## License
 
-Copyright 2026 NexCore Technologies. All rights reserved.
+Licensed under the [MIT License](LICENSE) — Copyright 2026 Mahedi Islam Nadim / NexCore Technologies.
