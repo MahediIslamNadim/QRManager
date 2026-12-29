@@ -1,4 +1,10 @@
-const esc = (s: string) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const esc = (s: unknown) =>
+  String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
 interface ReceiptOrder {
   id: string;
@@ -12,14 +18,26 @@ interface ReceiptOrder {
   order_items?: { name: string; quantity: number; price: number }[];
 }
 
+function formatPaymentMethod(method?: string): string {
+  const m = (method || "").toLowerCase();
+  if (m === "bkash") return "bKash";
+  if (m === "nagad") return "Nagad";
+  if (m === "rocket") return "Rocket";
+  if (m === "card") return "কার্ড";
+  if (!m || m === "cash") return "ক্যাশ";
+  return esc(method);
+}
+
 export function printReceipt(order: ReceiptOrder, restaurantName: string) {
   const items = order.order_items || [];
   const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
   const now = new Date(order.created_at);
   const dateStr = now.toLocaleDateString("bn-BD", { year: "numeric", month: "short", day: "numeric" });
   const timeStr = now.toLocaleTimeString("bn-BD", { hour: "2-digit", minute: "2-digit" });
-  const payMethod = order.payment_method === "bkash" ? "bKash" : "ক্যাশ";
+  const payMethod = formatPaymentMethod(order.payment_method);
   const isPaid = order.payment_status === "paid";
+  const shortOrderId = esc((order.id || "").slice(0, 6).toUpperCase());
+  const tableName = esc(order.restaurant_tables?.name || "N/A");
 
   const itemRows = items.map(i => `
     <tr>
@@ -34,7 +52,7 @@ export function printReceipt(order: ReceiptOrder, restaurantName: string) {
 <html lang="bn">
 <head>
   <meta charset="UTF-8" />
-  <title>রসিদ — #${order.id.slice(0, 6).toUpperCase()}</title>
+  <title>রসিদ — #${shortOrderId}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -79,11 +97,11 @@ export function printReceipt(order: ReceiptOrder, restaurantName: string) {
   <hr class="divider-solid" />
 
   <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-    <span>অর্ডার: <span class="bold">#${order.id.slice(0, 6).toUpperCase()}</span></span>
+    <span>অর্ডার: <span class="bold">#${shortOrderId}</span></span>
     <span>${dateStr}</span>
   </div>
   <div style="display:flex;justify-content:space-between;font-size:12px;">
-    <span>টেবিল: <span class="bold">${order.restaurant_tables?.name || "N/A"}${order.table_seats?.seat_number ? ` — সিট ${order.table_seats.seat_number}` : ""}</span></span>
+    <span>টেবিল: <span class="bold">${tableName}${order.table_seats?.seat_number ? ` — সিট ${esc(order.table_seats.seat_number)}` : ""}</span></span>
     <span>${timeStr}</span>
   </div>
 
@@ -121,7 +139,7 @@ export function printReceipt(order: ReceiptOrder, restaurantName: string) {
     </div>
     ${order.paid_to_staff_name ? `<div style="display:flex;justify-content:space-between;margin-top:3px;">
       <span>গ্রহণকারী:</span>
-      <span class="bold">${esc(order.paid_to_staff_name!)}</span>
+      <span class="bold">${esc(order.paid_to_staff_name)}</span>
     </div>` : ""}
     <div class="center" style="margin-top:6px;">
       <span class="paid-badge">✓ পরিশোধিত</span>

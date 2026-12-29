@@ -2,6 +2,14 @@
 import { TIERS, formatPrice } from '@/constants/tiers';
 import { format } from 'date-fns';
 
+const escapeHtml = (value: unknown): string =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 // Invoice data structure
 export interface InvoiceData {
   invoiceNumber: string;
@@ -28,6 +36,19 @@ export interface InvoiceData {
 // Generate invoice HTML (can be converted to PDF)
 export const generateInvoiceHTML = (data: InvoiceData): string => {
   const tierConfig = TIERS[data.tier as keyof typeof TIERS];
+  const safeStatus: InvoiceData['status'] =
+    data.status === 'paid' || data.status === 'pending' || data.status === 'failed'
+      ? data.status
+      : 'pending';
+  const cycleLower = String(data.billingCycle || '').toLowerCase();
+  const isMonthly = cycleLower === 'monthly' || cycleLower === 'month';
+  const periodDays = isMonthly ? 30 : 365;
+  const cycleLabel = isMonthly
+    ? 'Monthly Subscription'
+    : cycleLower === 'yearly' || cycleLower === 'annual' || !cycleLower
+      ? 'Annual Subscription'
+      : `${escapeHtml(data.billingCycle)} Subscription`;
+  const periodEnd = new Date(data.date.getTime() + periodDays * 24 * 60 * 60 * 1000);
   
   return `
 <!DOCTYPE html>
@@ -188,7 +209,7 @@ export const generateInvoiceHTML = (data: InvoiceData): string => {
     <div class="logo">QR Manager</div>
     <div class="invoice-title">
       <h1>INVOICE</h1>
-      <p>${data.invoiceNumber}</p>
+      <p>${escapeHtml(data.invoiceNumber)}</p>
     </div>
   </div>
 
@@ -203,10 +224,10 @@ export const generateInvoiceHTML = (data: InvoiceData): string => {
     
     <div class="info-box">
       <h3>Bill To</h3>
-      <p><strong>${data.businessName}</strong></p>
-      ${data.businessAddress ? `<p>${data.businessAddress}</p>` : ''}
-      ${data.businessPhone ? `<p>${data.businessPhone}</p>` : ''}
-      ${data.businessEmail ? `<p>${data.businessEmail}</p>` : ''}
+      <p><strong>${escapeHtml(data.businessName)}</strong></p>
+      ${data.businessAddress ? `<p>${escapeHtml(data.businessAddress)}</p>` : ''}
+      ${data.businessPhone ? `<p>${escapeHtml(data.businessPhone)}</p>` : ''}
+      ${data.businessEmail ? `<p>${escapeHtml(data.businessEmail)}</p>` : ''}
     </div>
     
     <div class="info-box">
@@ -214,8 +235,8 @@ export const generateInvoiceHTML = (data: InvoiceData): string => {
       <p><strong>Date:</strong> ${format(data.date, 'MMM dd, yyyy')}</p>
       ${data.dueDate ? `<p><strong>Due:</strong> ${format(data.dueDate, 'MMM dd, yyyy')}</p>` : ''}
       <p><strong>Status:</strong> 
-        <span class="status-badge status-${data.status}">
-          ${data.status.toUpperCase()}
+        <span class="status-badge status-${safeStatus}">
+          ${safeStatus.toUpperCase()}
         </span>
       </p>
     </div>
@@ -232,19 +253,16 @@ export const generateInvoiceHTML = (data: InvoiceData): string => {
     <tbody>
       <tr>
         <td>
-          <strong>${tierConfig?.name || 'QR Manager Subscription'}</strong><br>
+          <strong>${escapeHtml(tierConfig?.name || 'QR Manager Subscription')}</strong><br>
           <span style="font-size: 13px; color: #6b7280;">
-            Annual Subscription
+            ${cycleLabel}
           </span>
         </td>
         <td>
-          ${format(data.date, 'MMM dd, yyyy')} - ${format(
-            new Date(data.date.getTime() + 365 * 24 * 60 * 60 * 1000),
-            'MMM dd, yyyy'
-          )}
+          ${format(data.date, 'MMM dd, yyyy')} - ${format(periodEnd, 'MMM dd, yyyy')}
         </td>
         <td style="text-align: right; font-weight: 600;">
-          ${formatPrice(data.amount)}
+          ${escapeHtml(formatPrice(data.amount))}
         </td>
       </tr>
     </tbody>
@@ -253,7 +271,7 @@ export const generateInvoiceHTML = (data: InvoiceData): string => {
   <div class="total-section">
     <div class="total-row">
       <span>Subtotal:</span>
-      <span>${formatPrice(data.amount)}</span>
+      <span>${escapeHtml(formatPrice(data.amount))}</span>
     </div>
     <div class="total-row">
       <span>Tax (0%):</span>
@@ -261,16 +279,16 @@ export const generateInvoiceHTML = (data: InvoiceData): string => {
     </div>
     <div class="total-row final">
       <span>Total:</span>
-      <span>${formatPrice(data.amount)}</span>
+      <span>${escapeHtml(formatPrice(data.amount))}</span>
     </div>
   </div>
 
   ${data.paymentMethod || data.transactionId ? `
     <div class="payment-info">
       <h3>Payment Information</h3>
-      ${data.paymentMethod ? `<p><strong>Method:</strong> ${data.paymentMethod}</p>` : ''}
-      ${data.transactionId ? `<p><strong>Transaction ID:</strong> ${data.transactionId}</p>` : ''}
-      <p><strong>Status:</strong> ${data.status === 'paid' ? 'Payment Received' : data.status === 'pending' ? 'Awaiting Payment' : 'Payment Failed'}</p>
+      ${data.paymentMethod ? `<p><strong>Method:</strong> ${escapeHtml(data.paymentMethod)}</p>` : ''}
+      ${data.transactionId ? `<p><strong>Transaction ID:</strong> ${escapeHtml(data.transactionId)}</p>` : ''}
+      <p><strong>Status:</strong> ${safeStatus === 'paid' ? 'Payment Received' : safeStatus === 'pending' ? 'Awaiting Payment' : 'Payment Failed'}</p>
     </div>
   ` : ''}
 
@@ -287,41 +305,8 @@ export const generateInvoiceHTML = (data: InvoiceData): string => {
 // Convert HTML to PDF using browser print or jsPDF
 export const generateInvoicePDF = async (data: InvoiceData): Promise<Blob> => {
   const html = generateInvoiceHTML(data);
-  
-  // Option 1: Use browser print to PDF (client-side)
-  // This requires user interaction
-  
-  // Option 2: Use jsPDF with html2canvas (recommended)
-  // Install: npm install jspdf html2canvas
-  
-  // For now, return HTML as blob
-  // In production, use jsPDF or a server-side PDF service
-  
   const blob = new Blob([html], { type: 'text/html' });
   return blob;
-  
-  /*
-  // Production code with jsPDF:
-  const { jsPDF } = await import('jspdf');
-  const html2canvas = (await import('html2canvas')).default;
-  
-  const container = document.createElement('div');
-  container.innerHTML = html;
-  container.style.width = '800px';
-  document.body.appendChild(container);
-  
-  const canvas = await html2canvas(container);
-  document.body.removeChild(container);
-  
-  const pdf = new jsPDF({
-    orientation: 'portrait',
-    unit: 'px',
-    format: [canvas.width, canvas.height]
-  });
-  
-  pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, canvas.width, canvas.height);
-  return pdf.output('blob');
-  */
 };
 
 // Download invoice
@@ -329,9 +314,10 @@ export const downloadInvoice = async (data: InvoiceData) => {
   const html = generateInvoiceHTML(data);
   const blob = new Blob([html], { type: 'text/html' });
   const url = URL.createObjectURL(blob);
+  const safeInvoiceNumber = String(data.invoiceNumber || 'receipt').replace(/[^a-zA-Z0-9_-]/g, '_');
   const a = document.createElement('a');
   a.href = url;
-  a.download = `invoice-${data.invoiceNumber}.html`;
+  a.download = `invoice-${safeInvoiceNumber}.html`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

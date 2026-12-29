@@ -1,4 +1,10 @@
-const esc = (s: string) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const esc = (s: unknown) =>
+  String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
 interface DailyReportData {
   restaurantName: string;
@@ -33,14 +39,14 @@ export function printDailyReport(data: DailyReportData) {
 
   const statusRows = Object.entries(data.statusMap).map(([status, count]) =>
     `<tr>
-      <td style="padding:3px 0;font-size:13px;">${statusLabels[status] || status}</td>
+      <td style="padding:3px 0;font-size:13px;">${esc(statusLabels[status] || status)}</td>
       <td style="text-align:right;padding:3px 0;font-size:13px;font-weight:600;">${count}</td>
     </tr>`
   ).join("");
 
   const weeklyRows = (data.dailyData || []).map(d =>
     `<tr>
-      <td style="padding:3px 0;font-size:12px;">${d.day}</td>
+      <td style="padding:3px 0;font-size:12px;">${esc(d.day)}</td>
       <td style="text-align:center;padding:3px 0;font-size:12px;">${d.orders}</td>
       <td style="text-align:right;padding:3px 0;font-size:12px;font-weight:600;">৳${d.revenue}</td>
     </tr>`
