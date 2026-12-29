@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { validatePlanAmount } from "../_shared/paymentValidation.mjs";
 
 /**
  * process-payment — super_admin approves/rejects/edits manual bKash/Nagad payments.
@@ -23,13 +24,6 @@ interface RequestBody {
 }
 
 const VALID_PLANS = ["medium_smart", "high_smart"] as const;
-
-// FIX CRIT-2: Expected minimum amounts per plan (yearly) for server-side validation
-const PLAN_MIN_AMOUNTS: Record<string, number> = {
-  medium_smart: 9590,
-  high_smart: 19190,
-};
-
 const VALID_ACTIONS: Action[] = ["approve", "reject", "update", "reopen", "delete"];
 
 function getSafePlan(plan?: string | null): string {
@@ -284,13 +278,12 @@ Deno.serve(async (req) => {
     // ── APPROVE ─────────────────────────────────────────────────────────────
     if (action === "approve") {
       const plan = getSafePlan(body.plan ?? payment.plan);
-      const amount = typeof body.amount === "number" && Number.isFinite(body.amount) ? body.amount : payment.amount;
-
-      // FIX CRIT-2: Validate amount matches expected plan minimum
-      const expectedMin = PLAN_MIN_AMOUNTS[plan];
-      if (expectedMin && amount < expectedMin) {
-        return json({ error: `পরিমাণ ${plan} প্ল্যানের জন্য ন্যূনতম ৳${expectedMin} হতে হবে` }, 400);
+      const rawAmount = typeof body.amount === "number" ? body.amount : payment.amount;
+      const amountCheck = validatePlanAmount(plan, rawAmount);
+      if (!amountCheck.ok) {
+        return json({ error: amountCheck.error }, 400);
       }
+      const amount = amountCheck.amount;
       const tier = plan;
 
       const { error: payErr } = await admin
@@ -350,6 +343,16 @@ Deno.serve(async (req) => {
         return json({ error: "Invalid status value" }, 400);
       }
 
+      const candidateAmount = typeof body.amount === "number" ? body.amount : payment.amount;
+      let validatedAmount = candidateAmount;
+      if (newStatus === "approved") {
+        const amountCheck = validatePlanAmount(newPlan, candidateAmount);
+        if (!amountCheck.ok) {
+          return json({ error: amountCheck.error }, 400);
+        }
+        validatedAmount = amountCheck.amount;
+      }
+
       const paymentUpdatePayload: Record<string, unknown> = {
         plan: newPlan,
         billing_cycle: "yearly",
@@ -357,8 +360,8 @@ Deno.serve(async (req) => {
         admin_notes: body.admin_notes ?? null,
         updated_at: now,
       };
-      if (typeof body.amount === "number" && Number.isFinite(body.amount)) {
-        paymentUpdatePayload.amount = body.amount;
+      if (typeof validatedAmount === "number" && Number.isFinite(validatedAmount)) {
+        paymentUpdatePayload.amount = validatedAmount;
       }
 
       const { error: payErr } = await admin
@@ -372,7 +375,7 @@ Deno.serve(async (req) => {
           ...payment,
           plan: newPlan,
           billing_cycle: "yearly",
-          amount: typeof body.amount === "number" ? body.amount : payment.amount,
+          amount: validatedAmount,
           admin_notes: body.admin_notes ?? null,
         });
       } else if (payment.status === "approved" && newStatus !== "approved") {
@@ -412,6 +415,6 @@ Deno.serve(async (req) => {
     return json({ error: "Unhandled action" }, 400);
   } catch (err) {
     console.error("[process-payment] error:", err);
-    return json({ error: String(err) }, 500);
+    return json({ error: "Internal server error" }, 500);
   }
 });

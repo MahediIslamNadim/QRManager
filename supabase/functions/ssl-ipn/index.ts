@@ -1,4 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  buildSslValidationUrl,
+  isSslValidationMatch,
+} from "../_shared/paymentValidation.mjs";
 
 /**
  * ssl-ipn — Instant Payment Notification handler for SSLCommerz.
@@ -19,7 +23,11 @@ async function validateWithSSL(
   const baseUrl = isSandbox
     ? "https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php"
     : "https://securepay.sslcommerz.com/validator/api/validationserverAPI.php";
-  const res = await fetch(`${baseUrl}?val_id=${valId}&store_id=${storeId}&store_passwd=${storePass}&format=json`);
+  const url = buildSslValidationUrl(baseUrl, valId, storeId, storePass);
+  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) {
+    throw new Error(`SSLCommerz validator HTTP ${res.status}`);
+  }
   return res.json();
 }
 
@@ -37,8 +45,12 @@ async function activateSubscription(
     subscription_status: "active",
     plan: txn.plan,
     tier: txn.plan,
+    billing_cycle: "yearly",
     trial_ends_at: expiryDate,
     trial_end_date: expiryDate,
+    subscription_start_date: now,
+    subscription_end_date: expiryDate,
+    next_billing_date: expiryDate,
     updated_at: now,
   }).eq("id", txn.restaurant_id);
 
@@ -81,7 +93,8 @@ Deno.serve(async (req) => {
     const status       = form.get("status") ?? "";
     const bank_tran_id = form.get("bank_tran_id") ?? "";
     const card_type    = form.get("card_type") ?? "";
-    const store_amount = parseFloat(form.get("store_amount") ?? "0");
+    const rawStoreAmt  = parseFloat(form.get("store_amount") ?? "0");
+    const store_amount = Number.isFinite(rawStoreAmt) ? rawStoreAmt : 0;
 
     if (!tran_id || !val_id) {
       console.warn("ssl-ipn: missing tran_id or val_id");
@@ -118,14 +131,17 @@ Deno.serve(async (req) => {
 
     const validation = await validateWithSSL(val_id, storeId, storePass, isSandbox);
     const sslStatus  = validation.status;
-    const isValid    = (sslStatus === "VALID" || sslStatus === "VALIDATED") &&
-                       Math.abs(parseFloat(validation.amount ?? "0") - txn.amount) < 1;
+    const match = isSslValidationMatch(validation, {
+      tran_id,
+      amount: txn.amount,
+      currency: "BDT",
+    });
 
-    if (!isValid) {
+    if (!match.valid) {
       await admin.from("ssl_transactions").update({
         status: "invalid",
         val_id, ssl_status: sslStatus,
-        error_message: `IPN validation failed. SSL: ${validation.amount}, Expected: ${txn.amount}`,
+        error_message: `IPN validation failed (${match.reason}). SSL: ${validation.amount}, Expected: ${txn.amount}`,
         updated_at: new Date().toISOString(),
       }).eq("tran_id", tran_id);
       return ok;
