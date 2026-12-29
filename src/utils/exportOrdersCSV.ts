@@ -9,9 +9,15 @@ interface OrderRow {
   items: string;
 }
 
-function escapeCSV(val: string | number | null | undefined): string {
-  const s = String(val ?? "");
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
+const FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
+
+export function escapeCSV(val: string | number | null | undefined): string {
+  let s = String(val ?? "");
+  // Neutralize spreadsheet formula injection for string values
+  if (typeof val !== "number" && FORMULA_TRIGGER_RE.test(s)) {
+    s = `'${s}`;
+  }
+  if (s.includes(",") || s.includes('"') || s.includes("\n") || s.includes("\r")) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
