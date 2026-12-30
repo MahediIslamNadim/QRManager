@@ -1,4 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  buildSafePaymentRedirectUrl,
+  sanitizeTranId,
+} from "../_shared/adminValidation.mjs";
 
 /**
  * ssl-result — browser redirect handler after SSLCommerz payment attempts.
@@ -11,22 +15,31 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const APP_BASE_URL = Deno.env.get("APP_BASE_URL") ?? "https://qrmanager.app";
 
 const redirect = (status: string, params: Record<string, string> = {}) => {
-  const url = new URL("/payment/result", APP_BASE_URL);
-  url.searchParams.set("status", status);
-  Object.entries(params).forEach(([key, value]) => {
-    if (value) url.searchParams.set(key, value);
+  const location = buildSafePaymentRedirectUrl(APP_BASE_URL, status, params);
+  return new Response(null, {
+    status: 303,
+    headers: {
+      Location: location,
+      "Cache-Control": "no-store",
+    },
   });
-  return Response.redirect(url.toString());
 };
 
 Deno.serve(async (req) => {
+  if (req.method !== "GET" && req.method !== "POST") {
+    return redirect("failed", { reason: "method_not_allowed" });
+  }
+
   const requestUrl = new URL(req.url);
 
   try {
-    const admin = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    );
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !serviceRoleKey) {
+      return redirect("failed", { reason: "server_error" });
+    }
+
+    const admin = createClient(supabaseUrl, serviceRoleKey);
 
     let formData: URLSearchParams;
     try {
@@ -37,8 +50,8 @@ Deno.serve(async (req) => {
       return redirect("failed", { reason: "parse_error" });
     }
 
-    const tran_id = formData.get("tran_id") ?? "";
-    if (!tran_id) return redirect("failed", { reason: "no_tran_id" });
+    const tran_id = sanitizeTranId(formData.get("tran_id"));
+    if (!tran_id) return redirect("failed", { reason: "invalid_tran_id" });
     const sslStatus = (formData.get("status") ?? requestUrl.searchParams.get("status") ?? "").toUpperCase();
 
     const { data: txn, error: txnErr } = await admin
