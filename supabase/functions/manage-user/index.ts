@@ -1,4 +1,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  ALLOWED_STAFF_ROLES,
+  isValidUuid,
+  sanitizeProfileField,
+} from "../_shared/adminValidation.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -6,12 +11,12 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-const STAFF_ROLES = ["admin", "waiter", "kitchen"] as const;
+const STAFF_ROLES = ALLOWED_STAFF_ROLES;
 
 const jsonResponse = (body: Record<string, unknown>, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 
 Deno.serve(async (req) => {
@@ -19,12 +24,19 @@ Deno.serve(async (req) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
-  try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-    const authHeader = req.headers.get("Authorization");
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
 
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!supabaseUrl || !serviceRoleKey || !anonKey) {
+      return jsonResponse({ error: "Server configuration error" }, 500);
+    }
+
+    const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
@@ -51,17 +63,33 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Permission denied - Super admin only" }, 403);
     }
 
-    const { action, user_id, updates } = await req.json();
+    let body: { action?: unknown; user_id?: unknown; updates?: Record<string, unknown> };
+    try {
+      body = await req.json();
+    } catch {
+      return jsonResponse({ error: "Invalid JSON body" }, 400);
+    }
 
-    if (!user_id) {
-      return jsonResponse({ error: "User ID required" }, 400);
+    const { action, user_id, updates } = body;
+
+    if (!isValidUuid(user_id)) {
+      return jsonResponse({ error: "Valid user_id (UUID) required" }, 400);
     }
 
     if (action === "delete" && user_id === caller.id) {
       return jsonResponse({ error: "Cannot delete yourself" }, 400);
     }
 
+    const { data: targetIsSuperAdmin } = await adminClient.rpc("has_role", {
+      _user_id: user_id,
+      _role: "super_admin",
+    });
+
     if (action === "delete") {
+      if (targetIsSuperAdmin) {
+        return jsonResponse({ error: "Cannot delete a super_admin account" }, 403);
+      }
+
       console.log("Deleting user:", user_id);
 
       try {
@@ -110,10 +138,17 @@ Deno.serve(async (req) => {
     }
 
     if (action === "update") {
-      if (updates?.full_name || updates?.phone) {
+      if (!updates || typeof updates !== "object") {
+        return jsonResponse({ error: "Updates payload is required" }, 400);
+      }
+
+      const safeFullName = sanitizeProfileField(updates.full_name, 120);
+      const safePhone = sanitizeProfileField(updates.phone, 32);
+
+      if (safeFullName || safePhone) {
         const profileUpdates: Record<string, string> = {};
-        if (updates.full_name) profileUpdates.full_name = updates.full_name;
-        if (updates.phone) profileUpdates.phone = updates.phone;
+        if (safeFullName) profileUpdates.full_name = safeFullName;
+        if (safePhone) profileUpdates.phone = safePhone;
 
         const { error: profileErr } = await adminClient.from("profiles").update(profileUpdates).eq("id", user_id);
         if (profileErr) {
@@ -122,13 +157,17 @@ Deno.serve(async (req) => {
         }
       }
 
-      if (updates?.role) {
-        if (!STAFF_ROLES.includes(updates.role)) {
+      if (updates.role !== undefined) {
+        if (typeof updates.role !== "string" || !STAFF_ROLES.includes(updates.role as (typeof STAFF_ROLES)[number])) {
           return jsonResponse({ error: "Invalid role" }, 400);
         }
 
         if (user_id === caller.id) {
           return jsonResponse({ error: "Cannot change your own role" }, 400);
+        }
+
+        if (targetIsSuperAdmin) {
+          return jsonResponse({ error: "Cannot demote or alter a super_admin role" }, 403);
         }
 
         const { data: ownedRestaurants, error: ownerCheckErr } = await adminClient
