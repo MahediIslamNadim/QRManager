@@ -1,33 +1,38 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { verifyWebhookAuth } from "../_shared/webhookSecurity.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-webhook-secret",
 };
 
+const jsonResponse = (body: Record<string, unknown>, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
 
-  const supabaseAdmin = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  );
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) {
+    console.error("expire-trials: missing required env vars");
+    return jsonResponse({ error: "Server misconfiguration" }, 500);
+  }
 
   const cronSecret = Deno.env.get("CRON_SECRET") ?? Deno.env.get("EDGE_WEBHOOK_SECRET");
-  const bearerToken = (req.headers.get("Authorization") ?? "").replace("Bearer ", "");
-  const headerSecret = req.headers.get("x-webhook-secret");
-
-  if (!cronSecret || (bearerToken !== cronSecret && headerSecret !== cronSecret)) {
-    return new Response(JSON.stringify({ error: "Forbidden" }), {
-      status: 403,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+  if (!cronSecret || !verifyWebhookAuth(req.headers, { sharedSecret: cronSecret })) {
+    return jsonResponse({ error: "Forbidden" }, 403);
   }
+
+  const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
 
   try {
     const now = new Date().toISOString();
 
-    // Find all restaurants whose trial has ended and are not on active paid plan
     const { data: expired, error: fetchErr } = await supabaseAdmin
       .from("restaurants")
       .select("id, name, trial_ends_at, status, subscription_status")
@@ -37,10 +42,7 @@ Deno.serve(async (req) => {
 
     if (fetchErr) throw fetchErr;
     if (!expired || expired.length === 0) {
-      return new Response(
-        JSON.stringify({ expired: 0, message: "No trials to expire" }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
+      return jsonResponse({ expired: 0, message: "No trials to expire" }, 200);
     }
 
     const ids = expired.map((r: { id: string }) => r.id);
@@ -52,7 +54,6 @@ Deno.serve(async (req) => {
 
     if (updateErr) throw updateErr;
 
-    // Send expiry notifications to restaurant admins
     const { data: adminRoles } = await supabaseAdmin
       .from("user_roles")
       .select("user_id, restaurant_id")
@@ -71,16 +72,9 @@ Deno.serve(async (req) => {
     }
 
     console.log(`expire-trials: marked ${ids.length} restaurant(s) expired`, ids);
-
-    return new Response(
-      JSON.stringify({ expired: ids.length, ids }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
+    return jsonResponse({ expired: ids.length, ids }, 200);
   } catch (err) {
     console.error("expire-trials error:", err);
-    return new Response(JSON.stringify({ error: String(err) }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return jsonResponse({ error: "Internal server error" }, 500);
   }
 });
