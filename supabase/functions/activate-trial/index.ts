@@ -1,40 +1,57 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const FREE_TRIAL_DAYS = 14;
-const GRACE_DAYS = 2;
+import {
+  FREE_TRIAL_DAYS,
+  evaluateTrialEligibility,
+  isValidUuid,
+} from "../_shared/trialAndReportHelpers.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    },
+  });
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-
-  const json = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!supabaseUrl || !serviceRoleKey || !anonKey) {
+      console.error("activate-trial: missing required env vars");
+      return json({ error: "Server configuration error" }, 500);
+    }
+
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) return json({ error: "Unauthorized" }, 401);
 
-    const anonClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    const anonClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
     });
     const { data: { user } } = await anonClient.auth.getUser();
     if (!user) return json({ error: "Unauthorized" }, 401);
 
     let body: { restaurant_id?: unknown };
-    try { body = await req.json(); } catch { return json({ error: "Invalid JSON body" }, 400); }
+    try {
+      body = await req.json();
+    } catch {
+      return json({ error: "Invalid JSON body" }, 400);
+    }
 
     const { restaurant_id } = body;
-    if (!restaurant_id || typeof restaurant_id !== "string") {
-      return json({ error: "restaurant_id is required" }, 400);
+    if (!isValidUuid(restaurant_id)) {
+      return json({ error: "Valid restaurant_id (UUID) is required" }, 400);
     }
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
@@ -51,23 +68,13 @@ Deno.serve(async (req) => {
       .single();
 
     if (fetchErr || !restaurant) return json({ error: "Restaurant not found" }, 404);
-    if (!isSuperAdmin && restaurant.owner_id !== user.id) return json({ error: "Permission denied" }, 403);
-
-    // Only allow when restaurant is inactive/expired
-    const currentStatus = restaurant.status;
-    const currentSubStatus = restaurant.subscription_status;
-    if (currentStatus !== "inactive" && currentSubStatus !== "expired") {
-      return json({ error: "Restaurant is not inactive; trial cannot be granted" }, 400);
+    if (!isSuperAdmin && restaurant.owner_id !== user.id) {
+      return json({ error: "Permission denied" }, 403);
     }
 
-    // Enforce one-reactivation rule
-    if (restaurant.trial_ends_at && restaurant.created_at) {
-      const createdAt = new Date(restaurant.created_at).getTime();
-      const trialEndsAt = new Date(restaurant.trial_ends_at).getTime();
-      const initialGrantCutoff = createdAt + (FREE_TRIAL_DAYS + GRACE_DAYS) * 86400000;
-      if (trialEndsAt > initialGrantCutoff) {
-        return json({ error: "Trial has already been reactivated once. Please choose a paid plan." }, 400);
-      }
+    const eligibility = evaluateTrialEligibility(restaurant);
+    if (!eligibility.eligible) {
+      return json({ error: eligibility.error }, 400);
     }
 
     const newTrialEndsAt = new Date(Date.now() + FREE_TRIAL_DAYS * 86400000).toISOString();
@@ -106,6 +113,6 @@ Deno.serve(async (req) => {
     return json({ success: true, trial_ends_at: newTrialEndsAt });
   } catch (err) {
     console.error("activate-trial error:", err);
-    return json({ error: (err as Error).message ?? String(err) }, 500);
+    return json({ error: "Internal server error" }, 500);
   }
 });
